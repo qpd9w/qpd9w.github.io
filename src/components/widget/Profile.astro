@@ -1,0 +1,161 @@
+---
+import { Icon } from "astro-icon/components";
+import { profileConfig } from "../../config";
+import { url } from "../../utils/url-utils";
+import ImageWrapper from "../misc/ImageWrapper.astro";
+
+const config = profileConfig;
+---
+<div class="card-base p-3">
+    <a aria-label="Go to About Page" href={url('/about/')}
+       class="group block relative mx-auto mt-1 lg:mx-0 lg:mt-0 mb-3
+       max-w-[12rem] lg:max-w-none overflow-hidden rounded-xl active:scale-95">
+        <div class="absolute transition pointer-events-none group-hover:bg-black/30 group-active:bg-black/50
+        w-full h-full z-50 flex items-center justify-center">
+            <Icon name="fa6-regular:address-card"
+                  class="transition opacity-0 scale-90 group-hover:scale-100 group-hover:opacity-100 text-white text-5xl">
+            </Icon>
+        </div>
+        <ImageWrapper src={config.avatar || ""} alt="Profile Image of the Author" class="mx-auto lg:w-full h-full lg:mt-0 "></ImageWrapper>
+    </a>
+    <div class="typewriter text-center text-sm text-neutral-400 mb-2 min-h-[1.25rem]"
+         data-typewriter="复习累了就听歌姬唱歌">复习累了就听歌姬唱歌</div>
+    <div class="px-2">
+        <div class="font-bold text-xl text-center mb-1 dark:text-neutral-50 transition">{config.name}</div>
+        <div class="h-1 w-5 bg-[var(--primary)] mx-auto rounded-full mb-2 transition"></div>
+        <div id="bio-text" class="text-center text-neutral-400 mb-2.5 transition">{config.bio}</div>
+        {import.meta.env.DEV && (
+            <div id="bio-editor" class="hidden mb-2.5">
+                <textarea id="bio-input" rows="6" class="w-full rounded-lg bg-[var(--btn-regular-bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--primary)]"></textarea>
+                <div class="flex gap-2 justify-center mt-2">
+                    <button id="bio-save" type="button" class="btn-regular rounded-lg h-9 px-3 text-sm font-bold active:scale-95">保存</button>
+                    <button id="bio-cancel" type="button" class="btn-plain rounded-lg h-9 px-3 text-sm font-bold active:scale-95">取消</button>
+                </div>
+                <p id="bio-status" class="text-sm text-center mt-1"></p>
+            </div>
+        )}
+        <div class="flex flex-wrap gap-2 justify-center mb-1">
+            {import.meta.env.DEV && (
+                <button id="bio-edit-btn" type="button" aria-label="修改介绍" title="修改介绍"
+                        class="btn-regular rounded-lg h-10 w-10 active:scale-90 flex items-center justify-center">
+                    <Icon name="fa6-solid:pen-to-square" class="text-[1.25rem]"></Icon>
+                </button>
+            )}
+            {config.links.length > 1 && config.links.map(item =>
+                    <a rel="me" aria-label={item.name} href={item.url} target="_blank" class="btn-regular rounded-lg h-10 w-10 active:scale-90">
+                        <Icon name={item.icon} class="text-[1.5rem]"></Icon>
+                    </a>
+            )}
+            {config.links.length == 1 && <a rel="me" aria-label={config.links[0].name} href={config.links[0].url} target="_blank"
+                                            class="btn-regular rounded-lg h-10 gap-2 px-3 font-bold active:scale-95">
+                <Icon name={config.links[0].icon} class="text-[1.5rem]"></Icon>
+                {config.links[0].name}
+            </a>}
+        </div>
+    </div>
+</div>
+
+<style>
+    .typewriter::after {
+        content: "|";
+        margin-left: 0.125rem;
+        animation: typewriter-blink 1s steps(1) infinite;
+    }
+
+    @keyframes typewriter-blink {
+        50% {
+            opacity: 0;
+        }
+    }
+</style>
+
+<script>
+    const initTypewriter = () => {
+        document.querySelectorAll<HTMLElement>("[data-typewriter]").forEach((el) => {
+            if (el.dataset.typewriterInit) return;
+            el.dataset.typewriterInit = "true";
+
+            const text = el.dataset.typewriter ?? "";
+            let index = 0;
+            let deleting = false;
+
+            const tick = () => {
+                if (!el.isConnected) return;
+                index = deleting ? index - 1 : index + 1;
+                el.textContent = text.slice(0, index);
+
+                let delay = deleting ? 60 : 120;
+                if (!deleting && index >= text.length) {
+                    deleting = true;
+                    delay = 2000;
+                } else if (deleting && index <= 0) {
+                    deleting = false;
+                    delay = 400;
+                }
+                setTimeout(tick, delay);
+            };
+
+            el.textContent = "";
+            tick();
+        });
+    };
+
+    initTypewriter();
+
+    if (import.meta.env.DEV) {
+        const initBioEditor = () => {
+            const editBtn = document.getElementById("bio-edit-btn");
+            const bioText = document.getElementById("bio-text");
+            const editor = document.getElementById("bio-editor");
+            if (!editBtn || !bioText || !editor || editBtn.dataset.init === "true") return;
+            editBtn.dataset.init = "true";
+
+            const input = document.getElementById("bio-input") as HTMLTextAreaElement;
+            const saveBtn = document.getElementById("bio-save") as HTMLButtonElement;
+            const cancelBtn = document.getElementById("bio-cancel") as HTMLButtonElement;
+            const status = document.getElementById("bio-status") as HTMLParagraphElement;
+
+            const close = () => {
+                editor.classList.add("hidden");
+                bioText.classList.remove("hidden");
+            };
+
+            editBtn.addEventListener("click", () => {
+                input.value = bioText.textContent?.trim() ?? "";
+                status.textContent = "";
+                bioText.classList.add("hidden");
+                editor.classList.remove("hidden");
+                input.focus();
+            });
+
+            cancelBtn.addEventListener("click", close);
+
+            saveBtn.addEventListener("click", async () => {
+                const bio = input.value.trim();
+                if (!bio) {
+                    status.textContent = "介绍不能为空";
+                    return;
+                }
+                status.textContent = "正在保存…";
+                try {
+                    const response = await fetch("/api/writer/profile/", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ bio }),
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || "保存失败");
+                    bioText.textContent = bio;
+                    close();
+                } catch (error) {
+                    status.textContent = String((error as Error).message || error);
+                }
+            });
+        };
+
+        initBioEditor();
+        document.addEventListener("astro:page-load", initBioEditor);
+        document.addEventListener("swup:page:view", initBioEditor);
+    }
+</script>
+

@@ -1,0 +1,280 @@
+---
+import MainGridLayout from "../layouts/MainGridLayout.astro";
+
+const isDev = import.meta.env.DEV;
+const inputClass =
+	"w-full rounded-lg bg-[var(--btn-regular-bg)] px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-[var(--primary)]";
+---
+
+<MainGridLayout title="写作">
+    {isDev ? (
+        <div id="writer-root" class="card-base p-4 md:p-6">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h1 id="w-heading" class="text-xl font-bold">写新文章</h1>
+                <button id="w-save" type="button" class="btn-regular rounded-lg h-10 px-4 font-bold active:scale-95">保存文章</button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+                <label class="flex flex-col gap-1">
+                    <span class="text-sm font-bold">标题</span>
+                    <input id="w-title" type="text" placeholder="文章标题" class={inputClass} />
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="text-sm font-bold">网址名（小写字母、数字、连字符）<span id="w-slug-hint" class="hidden font-normal text-black/50 dark:text-white/50">（修改时不能改）</span></span>
+                    <input id="w-slug" type="text" placeholder="post-20261213-0930" class={inputClass} />
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="text-sm font-bold">日期</span>
+                    <input id="w-date" type="date" class={inputClass} />
+                </label>
+                <label class="flex flex-col gap-1">
+                    <span class="text-sm font-bold">分类</span>
+                    <input id="w-category" type="text" placeholder="例如：学习笔记" class={inputClass} />
+                </label>
+                <label class="flex flex-col gap-1 md:col-span-2">
+                    <span class="text-sm font-bold">标签（用逗号分隔）</span>
+                    <input id="w-tags" type="text" placeholder="标签1, 标签2" class={inputClass} />
+                </label>
+                <label class="flex flex-col gap-1 md:col-span-2">
+                    <span class="text-sm font-bold">简介</span>
+                    <textarea id="w-desc" rows="2" placeholder="显示在首页卡片上的一句话" class={inputClass}></textarea>
+                </label>
+            </div>
+
+            <div class="mb-4">
+                <span class="text-sm font-bold">封面图</span>
+                <div class="flex flex-wrap items-center gap-3 mt-1">
+                    <input id="w-cover-file" type="file" accept="image/*" class="text-sm" />
+                    <button id="w-cover-clear" type="button" class="btn-regular rounded-lg h-9 px-3 text-sm">清除封面</button>
+                    <img id="w-cover-preview" alt="封面预览" class="hidden h-16 w-28 object-cover rounded-lg" />
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-sm font-bold">正文（Markdown）</span>
+                        <div>
+                            <input id="w-insert-file" type="file" accept="image/*" class="hidden" />
+                            <button id="w-insert-img" type="button" class="btn-regular rounded-lg h-9 px-3 text-sm">插入图片</button>
+                        </div>
+                    </div>
+                    <textarea id="w-body" rows="22" placeholder="在这里写正文，支持 Markdown" class={`${inputClass} font-mono`}></textarea>
+                </div>
+                <div>
+                    <span class="text-sm font-bold block mb-1">实时预览</span>
+                    <div id="w-preview" class="prose dark:prose-invert prose-base max-w-none custom-md rounded-lg border border-[var(--line-divider)] p-4 min-h-[26rem]"></div>
+                </div>
+            </div>
+
+            <p id="w-status" class="mt-3 text-sm"></p>
+        </div>
+    ) : (
+        <div class="card-base p-6">此页面只在本地开发模式可用。</div>
+    )}
+</MainGridLayout>
+
+<script>
+    import MarkdownIt from "markdown-it";
+
+    const md = new MarkdownIt({ html: true, linkify: true, breaks: true });
+
+    const initWriter = () => {
+        const root = document.getElementById("writer-root");
+        if (!root || root.dataset.ready === "true") return;
+        root.dataset.ready = "true";
+
+        const get = <T extends HTMLElement>(id: string) => root.querySelector("#" + id) as T;
+        const titleEl = get<HTMLInputElement>("w-title");
+        const slugEl = get<HTMLInputElement>("w-slug");
+        const dateEl = get<HTMLInputElement>("w-date");
+        const categoryEl = get<HTMLInputElement>("w-category");
+        const tagsEl = get<HTMLInputElement>("w-tags");
+        const descEl = get<HTMLTextAreaElement>("w-desc");
+        const coverFileEl = get<HTMLInputElement>("w-cover-file");
+        const coverClearEl = get<HTMLButtonElement>("w-cover-clear");
+        const coverPreviewEl = get<HTMLImageElement>("w-cover-preview");
+        const insertBtn = get<HTMLButtonElement>("w-insert-img");
+        const insertFileEl = get<HTMLInputElement>("w-insert-file");
+        const bodyEl = get<HTMLTextAreaElement>("w-body");
+        const saveBtn = get<HTMLButtonElement>("w-save");
+        const statusEl = get<HTMLParagraphElement>("w-status");
+        const previewEl = get<HTMLDivElement>("w-preview");
+
+        let coverPath = "";
+        const previewUrls = new Map<string, string>();
+
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, "0");
+        const dateText = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        dateEl.value = dateText;
+        slugEl.value = `post-${dateText.replace(/-/g, "")}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+
+        const headingEl = get<HTMLHeadingElement>("w-heading");
+        const slugHintEl = get<HTMLSpanElement>("w-slug-hint");
+        let isUpdate = false;
+
+        const applyPost = (data: {
+            slug: string;
+            title: string;
+            published: string;
+            category: string;
+            tags: string[];
+            description: string;
+            image: string;
+            content: string;
+            imageUrls: Record<string, string>;
+        }) => {
+            isUpdate = true;
+            headingEl.textContent = "修改文章";
+            saveBtn.textContent = "保存修改";
+            slugEl.value = data.slug;
+            slugEl.readOnly = true;
+            slugHintEl.classList.remove("hidden");
+            titleEl.value = data.title;
+            dateEl.value = data.published;
+            categoryEl.value = data.category;
+            tagsEl.value = (data.tags ?? []).join(", ");
+            descEl.value = data.description;
+            bodyEl.value = data.content;
+            coverPath = data.image || "";
+            for (const [key, value] of Object.entries(data.imageUrls ?? {})) {
+                previewUrls.set(key, String(value));
+            }
+            const coverUrl =
+                previewUrls.get(coverPath) ?? (/^(https?:|\/)/.test(coverPath) ? coverPath : "");
+            if (coverUrl) {
+                coverPreviewEl.src = coverUrl;
+                coverPreviewEl.classList.remove("hidden");
+            }
+            renderPreview();
+        };
+
+        const setStatus = (text: string, isError = false, link?: string) => {
+            statusEl.textContent = text;
+            statusEl.className = `mt-3 text-sm ${isError ? "text-red-500" : ""}`;
+            if (link) {
+                const anchor = document.createElement("a");
+                anchor.href = link;
+                anchor.textContent = "打开文章";
+                anchor.className = "text-[var(--primary)] underline ml-2";
+                statusEl.append(anchor);
+            }
+        };
+
+        const renderPreview = () => {
+            previewEl.innerHTML = md.render(bodyEl.value);
+            // 上传后的图片只在文章目录里，预览改用本地对象地址显示
+            for (const img of previewEl.querySelectorAll("img")) {
+                const localUrl = previewUrls.get(img.getAttribute("src") ?? "");
+                if (localUrl) img.src = localUrl;
+            }
+        };
+        bodyEl.addEventListener("input", renderPreview);
+        renderPreview();
+
+        const uploadImage = async (file: File, fileName: string) => {
+            const dataUrl = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = () => reject(new Error("读取图片失败"));
+                reader.readAsDataURL(file);
+            });
+            const response = await fetch("/api/writer/upload/", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ slug: slugEl.value.trim(), fileName, dataUrl }),
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || "上传失败");
+            return String(data.path);
+        };
+
+        coverFileEl.addEventListener("change", async () => {
+            const file = coverFileEl.files?.[0];
+            if (!file) return;
+            setStatus("正在上传封面…");
+            try {
+                const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".")) : ".png";
+                coverPath = await uploadImage(file, `cover${ext}`);
+                coverPreviewEl.src = URL.createObjectURL(file);
+                coverPreviewEl.classList.remove("hidden");
+                setStatus(`封面已保存为 ${coverPath}`);
+            } catch (error) {
+                setStatus(String((error as Error).message || error), true);
+            }
+            coverFileEl.value = "";
+        });
+
+        coverClearEl.addEventListener("click", () => {
+            coverPath = "";
+            coverPreviewEl.removeAttribute("src");
+            coverPreviewEl.classList.add("hidden");
+            setStatus("已清除封面");
+        });
+
+        insertBtn.addEventListener("click", () => insertFileEl.click());
+
+        insertFileEl.addEventListener("change", async () => {
+            const file = insertFileEl.files?.[0];
+            if (!file) return;
+            setStatus("正在上传图片…");
+            try {
+                const imagePath = await uploadImage(file, file.name);
+                previewUrls.set(imagePath, URL.createObjectURL(file));
+                const markdown = `![${file.name}](${imagePath})`;
+                const start = bodyEl.selectionStart ?? bodyEl.value.length;
+                const end = bodyEl.selectionEnd ?? bodyEl.value.length;
+                bodyEl.value = bodyEl.value.slice(0, start) + markdown + bodyEl.value.slice(end);
+                bodyEl.selectionStart = bodyEl.selectionEnd = start + markdown.length;
+                bodyEl.focus();
+                renderPreview();
+                setStatus(`已插入图片 ${imagePath}`);
+            } catch (error) {
+                setStatus(String((error as Error).message || error), true);
+            }
+            insertFileEl.value = "";
+        });
+
+        saveBtn.addEventListener("click", async () => {
+            setStatus("正在保存…");
+            try {
+                const response = await fetch("/api/writer/save/", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        slug: slugEl.value.trim(),
+                        title: titleEl.value.trim(),
+                        published: dateEl.value,
+                        description: descEl.value.trim(),
+                        tags: tagsEl.value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
+                        category: categoryEl.value.trim(),
+                        image: coverPath,
+                        content: bodyEl.value,
+                        update: isUpdate,
+                    }),
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || "保存失败");
+                setStatus(isUpdate ? "修改已保存" : "已保存到 src/content/posts/", false, String(data.url));
+            } catch (error) {
+                setStatus(String((error as Error).message || error), true);
+            }
+        });
+
+        const editSlug = new URLSearchParams(location.search).get("slug")?.trim() ?? "";
+        if (editSlug) {
+            fetch(`/api/writer/load/?slug=${encodeURIComponent(editSlug)}`)
+                .then(async (response) => {
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || "加载文章失败");
+                    applyPost(data);
+                })
+                .catch((error) => setStatus(String((error as Error).message || error), true));
+        }
+    };
+
+    initWriter();
+    document.addEventListener("astro:page-load", initWriter);
+    document.addEventListener("swup:page:view", initWriter);
+</script>
