@@ -1,5 +1,5 @@
 ---
-title: "今天的学习"
+title: "学习收获"
 published: 2026-12-16
 description: "收获：英语21个单词，组胚实习2、3、4。"
 image: "./cover.jpeg"
